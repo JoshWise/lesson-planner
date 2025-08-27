@@ -1,0 +1,78 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Test files (keep some, ignore others)
+test_*.py
+*_test.py
+test_lesson_plan.docx
+
+# Backup files
+app_backup_*.py
+
+# Large files that shouldn't be in repo
+*.pages
+*.pdf
+*.nam
+*.gpg
+
+# Configuration files with sensitive data
+.env
+config.ini
+secrets.json
+
+# Documentation that might be large
+*.pdf
+*.docx
+*.rtf
