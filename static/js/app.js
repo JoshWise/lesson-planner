@@ -389,7 +389,7 @@ async function mapLessons() {
         if (data.success) {
             showStatus('mappingStatus', data.message, 'success');
             currentMappedLessons = data.mapped_lessons;
-            displayMappedLessons(data.mapped_lessons);
+            displayMappedLessons(data.mapped_lessons, data.overflow_lessons);
         } else {
             showStatus('mappingStatus', data.message, 'error');
         }
@@ -399,7 +399,7 @@ async function mapLessons() {
 }
 
 // Display mapped lessons
-function displayMappedLessons(mappedLessons) {
+function displayMappedLessons(mappedLessons, overflowLessons = null) {
     const display = document.getElementById('lessonDisplay');
     display.innerHTML = '';
     
@@ -518,6 +518,79 @@ function displayMappedLessons(mappedLessons) {
         
         display.innerHTML += rowHtml;
     }
+    
+    // Add overflow sections if overflow data is provided
+    if (overflowLessons && (overflowLessons.first_semester_overflow || overflowLessons.second_semester_overflow)) {
+        display.innerHTML += createOverflowSections(overflowLessons);
+    }
+}
+
+// Create overflow sections
+function createOverflowSections(overflowLessons) {
+    let overflowHtml = '<div class="overflow-sections">';
+    
+    // First semester overflow
+    if (overflowLessons.first_semester_overflow && overflowLessons.first_semester_overflow.length > 0) {
+        overflowHtml += `
+            <div class="overflow-section first-semester-overflow">
+                <h3 class="overflow-title">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    First Semester Overflow
+                </h3>
+                <div class="overflow-content">
+                    ${overflowLessons.first_semester_overflow.map((lesson, index) => {
+                        const duration = lesson.duration || 1;
+                        const isPartial = lesson.is_partial || false;
+                        const partialClass = isPartial ? 'partial-lesson' : '';
+                        const partialText = isPartial ? ' (Partial)' : '';
+                        
+                        return `
+                            <div class="overflow-lesson ${partialClass}">
+                                <div class="lesson-header">
+                                    <div class="lesson-number">Lesson ${index + 1}</div>
+                                    <div class="lesson-duration">${duration} hour${duration !== 1 ? 's' : ''}</div>
+                                </div>
+                                <div class="lesson-text">${lesson.name}${partialText}</div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+    
+    // Second semester overflow
+    if (overflowLessons.second_semester_overflow && overflowLessons.second_semester_overflow.length > 0) {
+        overflowHtml += `
+            <div class="overflow-section second-semester-overflow">
+                <h3 class="overflow-title">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    Second Semester Overflow
+                </h3>
+                <div class="overflow-content">
+                    ${overflowLessons.second_semester_overflow.map((lesson, index) => {
+                        const duration = lesson.duration || 1;
+                        const isPartial = lesson.is_partial || false;
+                        const partialClass = isPartial ? 'partial-lesson' : '';
+                        const partialText = isPartial ? ' (Partial)' : '';
+                        
+                        return `
+                            <div class="overflow-lesson ${partialClass}">
+                                <div class="lesson-header">
+                                    <div class="lesson-number">Lesson ${index + 1}</div>
+                                    <div class="lesson-duration">${duration} hour${duration !== 1 ? 's' : ''}</div>
+                                </div>
+                                <div class="lesson-text">${lesson.name}${partialText}</div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+    
+    overflowHtml += '</div>';
+    return overflowHtml;
 }
 
 // Move lesson functionality
@@ -570,7 +643,7 @@ async function confirmMoveLesson() {
         
         if (data.success) {
             currentMappedLessons = data.mapped_lessons;
-            displayMappedLessons(data.mapped_lessons);
+            displayMappedLessons(data.mapped_lessons, data.overflow_lessons);
             
             // Close modal
             const modal = bootstrap.Modal.getInstance(document.getElementById('moveLessonModal'));
@@ -631,7 +704,7 @@ async function toggleDayType(date) {
         
         if (data.success) {
             currentMappedLessons = data.mapped_lessons;
-            displayMappedLessons(data.mapped_lessons);
+            displayMappedLessons(data.mapped_lessons, data.overflow_lessons);
             showStatus('toggleStatus', data.message, 'success');
         } else {
             showStatus('toggleStatus', data.message, 'error');
@@ -666,7 +739,7 @@ async function addCustomText(date) {
         
         if (data.success) {
             currentMappedLessons = data.mapped_lessons;
-            displayMappedLessons();
+            displayMappedLessons(data.mapped_lessons, data.overflow_lessons);
             showStatus('customTextStatus', data.message, 'success');
         } else {
             showStatus('customTextStatus', data.message, 'error');

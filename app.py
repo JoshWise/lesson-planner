@@ -1087,6 +1087,7 @@ class LessonPlanner:
         
         # For first semester, use lessons until we run out of time
         first_semester_lessons = []
+        first_semester_overflow = []
         current_duration = 0
         
         for lesson in processed_lessons:
@@ -1094,11 +1095,30 @@ class LessonPlanner:
             if current_duration <= first_semester_hours:
                 first_semester_lessons.append(lesson)
             else:
+                # Calculate how much of this lesson fits in first semester
+                remaining_hours_in_semester = first_semester_hours - (current_duration - lesson['duration'])
+                if remaining_hours_in_semester > 0:
+                    # Split the lesson
+                    first_semester_lessons.append({
+                        'name': lesson['name'],
+                        'duration': remaining_hours_in_semester,
+                        'is_partial': True
+                    })
+                    first_semester_overflow.append({
+                        'name': lesson['name'],
+                        'duration': lesson['duration'] - remaining_hours_in_semester,
+                        'is_partial': True,
+                        'original_duration': lesson['duration']
+                    })
+                else:
+                    # Entire lesson goes to overflow
+                    first_semester_overflow.append(lesson)
                 break  # Stop when we run out of time
         
         # For second semester, restart from the beginning of all lessons
         # This ensures all lessons from the DOCX are covered
         second_semester_lessons = processed_lessons.copy()
+        second_semester_overflow = []
         
         # Map first semester lessons
         current_day_index = 0
@@ -1278,7 +1298,15 @@ class LessonPlanner:
                     'lessons': []
                 }
         
+        # Create overflow sections
+        overflow_data = {
+            'first_semester_overflow': first_semester_overflow,
+            'second_semester_overflow': second_semester_overflow
+        }
+        
         self.mapped_lessons = mapped
+        self.overflow_lessons = overflow_data
+        
         # Clean up any lessons that were placed on non-school days
         self._cleanup_non_school_days(mapped)
         
@@ -1469,7 +1497,7 @@ class LessonPlanner:
         return True, f"Custom text added to {date}: {custom_text}"
     
     def _redistribute_lessons_from_date(self, from_date, lessons_to_redistribute):
-        """Shift all future lessons forward when a school day becomes no-school"""
+        """Shift all future lessons forward when a school day becomes no-school, respecting semester boundaries"""
         if not lessons_to_redistribute:
             return
         
@@ -1478,22 +1506,39 @@ class LessonPlanner:
         from_date_index = all_dates.index(from_date)
         subsequent_dates = all_dates[from_date_index + 1:]
         
-        # Find school days after the from_date
+        # Determine which semester the from_date is in
+        from_date_obj = datetime.strptime(from_date, '%Y-%m-%d')
+        semester_break_date = datetime.strptime('2026-01-19', '%Y-%m-%d')
+        is_first_semester = from_date_obj < semester_break_date
+        
+        # Find school days after the from_date, but only within the same semester
         school_days_after = []
         for date in subsequent_dates:
+            date_obj = datetime.strptime(date, '%Y-%m-%d')
             if self.mapped_lessons[date]['day_info']['type'] == 'school_day':
-                school_days_after.append(date)
+                # Only include dates in the same semester
+                if is_first_semester and date_obj < semester_break_date:
+                    school_days_after.append(date)
+                elif not is_first_semester and date_obj >= semester_break_date:
+                    school_days_after.append(date)
         
         # Calculate how many school days we need to shift forward
-        # This is the number of lessons that were on the toggled day
         lessons_to_shift = len(lessons_to_redistribute)
         
-        # Check if we have enough school days to shift forward
+        # Check if we have enough school days in the same semester to shift forward
         if len(school_days_after) < lessons_to_shift:
-            # Not enough school days - don't shift
+            # Not enough school days in the same semester - push to overflow
+            if is_first_semester:
+                if not hasattr(self, 'overflow_lessons'):
+                    self.overflow_lessons = {'first_semester_overflow': [], 'second_semester_overflow': []}
+                self.overflow_lessons['first_semester_overflow'].extend(lessons_to_redistribute)
+            else:
+                if not hasattr(self, 'overflow_lessons'):
+                    self.overflow_lessons = {'first_semester_overflow': [], 'second_semester_overflow': []}
+                self.overflow_lessons['second_semester_overflow'].extend(lessons_to_redistribute)
             return
         
-        # Collect all lessons from subsequent school days
+        # Collect all lessons from subsequent school days in the same semester
         all_future_lessons = []
         for school_day in school_days_after:
             all_future_lessons.extend(self.mapped_lessons[school_day]['lessons'])
@@ -1502,7 +1547,7 @@ class LessonPlanner:
         # Prepend the lessons from the toggled day
         all_future_lessons = lessons_to_redistribute + all_future_lessons
         
-        # Redistribute all lessons to subsequent school days
+        # Redistribute all lessons to subsequent school days in the same semester
         lesson_index = 0
         for school_day in school_days_after:
             if lesson_index >= len(all_future_lessons):
@@ -1521,26 +1566,74 @@ class LessonPlanner:
                     break
     
     def _rebalance_lessons(self):
-        """Rebalance lessons across school days only"""
+        """Rebalance lessons across school days only, respecting semester boundaries"""
         all_lessons = []
         dates = sorted(self.mapped_lessons.keys())
         
-        # Collect all lessons
+        # Collect all lessons with their semester information
         for date in dates:
-            all_lessons.extend(self.mapped_lessons[date]['lessons'])
+            for lesson in self.mapped_lessons[date]['lessons']:
+                # Add semester info to the lesson if it doesn't have it
+                if isinstance(lesson, dict) and 'semester' not in lesson:
+                    date_obj = datetime.strptime(date, '%Y-%m-%d')
+                    semester_break_date = datetime.strptime('2026-01-19', '%Y-%m-%d')
+                    lesson['semester'] = 'first' if date_obj < semester_break_date else 'second'
+                all_lessons.append(lesson)
             self.mapped_lessons[date]['lessons'] = []
         
-        # Redistribute only to school days
+        # Separate lessons by semester
+        first_semester_lessons = []
+        second_semester_lessons = []
+        
+        for lesson in all_lessons:
+            if isinstance(lesson, dict) and lesson.get('semester') == 'second':
+                second_semester_lessons.append(lesson)
+            else:
+                first_semester_lessons.append(lesson)
+        
+        # Redistribute first semester lessons
         lesson_index = 0
         for date in dates:
-            # Only redistribute to school days
-            if self._is_valid_school_day(self.mapped_lessons[date]['day_info']):
+            date_obj = datetime.strptime(date, '%Y-%m-%d')
+            semester_break_date = datetime.strptime('2026-01-19', '%Y-%m-%d')
+            
+            # Only redistribute to school days in the same semester
+            if (self._is_valid_school_day(self.mapped_lessons[date]['day_info']) and 
+                date_obj < semester_break_date):
                 for j in range(self.hours_per_day):
-                    if lesson_index < len(all_lessons):
-                        self.mapped_lessons[date]['lessons'].append(all_lessons[lesson_index])
+                    if lesson_index < len(first_semester_lessons):
+                        self.mapped_lessons[date]['lessons'].append(first_semester_lessons[lesson_index])
                         lesson_index += 1
                     else:
                         break
+        
+        # Handle overflow for first semester
+        if lesson_index < len(first_semester_lessons):
+            if not hasattr(self, 'overflow_lessons'):
+                self.overflow_lessons = {'first_semester_overflow': [], 'second_semester_overflow': []}
+            self.overflow_lessons['first_semester_overflow'].extend(first_semester_lessons[lesson_index:])
+        
+        # Redistribute second semester lessons
+        lesson_index = 0
+        for date in dates:
+            date_obj = datetime.strptime(date, '%Y-%m-%d')
+            semester_break_date = datetime.strptime('2026-01-19', '%Y-%m-%d')
+            
+            # Only redistribute to school days in the same semester
+            if (self._is_valid_school_day(self.mapped_lessons[date]['day_info']) and 
+                date_obj >= semester_break_date):
+                for j in range(self.hours_per_day):
+                    if lesson_index < len(second_semester_lessons):
+                        self.mapped_lessons[date]['lessons'].append(second_semester_lessons[lesson_index])
+                        lesson_index += 1
+                    else:
+                        break
+        
+        # Handle overflow for second semester
+        if lesson_index < len(second_semester_lessons):
+            if not hasattr(self, 'overflow_lessons'):
+                self.overflow_lessons = {'first_semester_overflow': [], 'second_semester_overflow': []}
+            self.overflow_lessons['second_semester_overflow'].extend(second_semester_lessons[lesson_index:])
 
 # Initialize the planner
 planner = LessonPlanner()
@@ -1665,7 +1758,8 @@ def map_lessons():
         return jsonify({
             'success': True,
             'message': message,
-            'mapped_lessons': planner.mapped_lessons
+            'mapped_lessons': planner.mapped_lessons,
+            'overflow_lessons': getattr(planner, 'overflow_lessons', {})
         })
     else:
         return jsonify({'success': False, 'message': message})
@@ -1681,7 +1775,8 @@ def move_lesson():
     return jsonify({
         'success': success,
         'message': message,
-        'mapped_lessons': planner.mapped_lessons if success else None
+        'mapped_lessons': planner.mapped_lessons if success else None,
+        'overflow_lessons': getattr(planner, 'overflow_lessons', {}) if success else {}
     })
 
 @app.route('/toggle_day_type', methods=['POST'])
@@ -1700,7 +1795,8 @@ def toggle_day_type():
             return jsonify({
                 'success': True,
                 'message': message,
-                'mapped_lessons': planner.mapped_lessons
+                'mapped_lessons': planner.mapped_lessons,
+                'overflow_lessons': getattr(planner, 'overflow_lessons', {})
             })
         else:
             return jsonify({'success': False, 'message': message})
@@ -1725,7 +1821,8 @@ def add_custom_text():
             return jsonify({
                 'success': True,
                 'message': message,
-                'mapped_lessons': planner.mapped_lessons
+                'mapped_lessons': planner.mapped_lessons,
+                'overflow_lessons': getattr(planner, 'overflow_lessons', {})
             })
         else:
             return jsonify({'success': False, 'message': message})
